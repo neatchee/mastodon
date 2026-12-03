@@ -4101,6 +4101,7 @@ a.status-card {
 }
 
 .doodle-modal,
+.gif-modal,
 .actions-modal,
 .compare-history-modal {
   @include elevation-2;
@@ -7956,6 +7957,15 @@ noscript {
         }
       }
     }
+  }
+}
+
+.gif-modal__container {
+  text-align: center;
+  padding: 20px;
+
+  > .circular-progress {
+    margin: 16px 0;
   }
 }
 

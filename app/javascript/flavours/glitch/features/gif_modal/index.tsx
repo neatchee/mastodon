@@ -1,0 +1,200 @@
+import { useCallback, useState, useRef, useEffect } from 'react';
+
+import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
+
+import type {
+  Map as ImmutableMap,
+  OrderedSet as ImmutableOrderedSet,
+} from 'immutable';
+
+import { MagnifyingGlassIcon, XIcon } from '@phosphor-icons/react';
+
+import { showAlertForError } from 'flavours/glitch/actions/alerts';
+import {
+  gifSearch,
+  resetGifs,
+  uploadCompose,
+} from 'flavours/glitch/actions/compose';
+import { IconButton } from 'flavours/glitch/components/button';
+import { CircularProgress } from 'flavours/glitch/components/circular_progress';
+import { TextInput } from 'flavours/glitch/components/form_fields';
+import { GifItem } from 'flavours/glitch/features/gif_modal/components/gif_item';
+import { useTimeout } from 'flavours/glitch/hooks/useTimeout';
+import type { GifResult } from 'flavours/glitch/models/gif';
+import { useAppDispatch, useAppSelector } from 'flavours/glitch/store';
+import { isDarkMode } from 'flavours/glitch/utils/theme';
+
+import classes from './styles.module.scss';
+
+const messages = defineMessages({
+  search: { id: 'gif_search.search', defaultMessage: 'Search for GIFs' },
+  error: {
+    id: 'gif_search.error',
+    defaultMessage: 'Oops! Something went wrong. Please, try again.',
+  },
+  loading: { id: 'gif_search.loading', defaultMessage: 'Loading...' },
+  nomatches: {
+    id: 'gif_search.nomatches',
+    defaultMessage: 'No matches found.',
+  },
+  close: { id: 'settings.close', defaultMessage: 'Close' },
+  clear: { id: 'emoji_button.clear', defaultMessage: 'Clear' },
+});
+
+const unfocus = () => {
+  document.querySelector('.ui')?.parentElement?.focus();
+};
+
+export const GIFModal: React.FC<{
+  onClose: () => void;
+}> = ({ onClose }) => {
+  const intl = useIntl();
+  const dispatch = useAppDispatch();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const gifs = useAppSelector(
+    (state) => state.compose.get('gifs') as ImmutableMap<string, unknown>,
+  );
+  const provider = useAppSelector(
+    (state) => state.server.server.item?.configuration.gif_search.provider,
+  );
+  const results = gifs.get('items') as ImmutableOrderedSet<GifResult>;
+  const isLoading = gifs.get('isLoading') as boolean;
+  const [value, setValue] = useState('');
+  const [setSendTimeout, cancelSendTimeout] = useTimeout();
+  const [disabled, setDisabled] = useState(false);
+
+  useEffect(() => {
+    cancelSendTimeout();
+    void dispatch(resetGifs());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Adding sendTimeout as suggested would result in this being called every time it changes
+  }, [dispatch]);
+
+  const [prevResults, setPrevResults] = useState(results);
+  if (results !== prevResults) {
+    setPrevResults(results);
+    if (!isLoading) setDisabled(false);
+  }
+
+  const handleChange = useCallback(
+    ({ target: { value } }: React.ChangeEvent<HTMLInputElement>) => {
+      setValue(value);
+
+      if (value.length > 0) {
+        cancelSendTimeout();
+        setSendTimeout(() => {
+          dispatch(gifSearch(value));
+        }, 500);
+      } else {
+        cancelSendTimeout();
+      }
+    },
+    [dispatch, setSendTimeout, cancelSendTimeout],
+  );
+
+  const handleClose = useCallback(() => {
+    void dispatch(resetGifs());
+    onClose();
+  }, [dispatch, onClose]);
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      switch (e.key) {
+        case 'Escape':
+          e.preventDefault();
+          unfocus();
+          void dispatch(resetGifs());
+
+          break;
+        case 'Enter':
+          e.preventDefault();
+          cancelSendTimeout();
+          setDisabled(true);
+          dispatch(gifSearch(value));
+
+          break;
+      }
+    },
+    [dispatch, cancelSendTimeout, value],
+  );
+
+  const handleSelect = useCallback(
+    (result: GifResult) => {
+      setDisabled(true);
+      const url = result.url;
+      const alt = result.description;
+      fetch(url)
+        .then((response) => response.blob())
+        .then((blob) => {
+          dispatch(uploadCompose([blob], alt ?? ''));
+          onClose();
+          return;
+        })
+        .catch((e: unknown) => {
+          setDisabled(false);
+          dispatch(showAlertForError(e));
+        });
+    },
+    [dispatch, onClose],
+  );
+
+  let logoPath;
+  let logoWidth = 48;
+  switch (provider) {
+    case 'Klipy':
+      logoPath = isDarkMode() ? '/klipy-dark.svg' : '/klipy-light.svg';
+      logoWidth = 128;
+      break;
+  }
+
+  return (
+    <div className='modal-root__modal gif-modal'>
+      <div className='gif-modal__container'>
+        <header className={classes.header}>
+          <IconButton
+            icon={XIcon}
+            variant='ghost'
+            size='sm'
+            onClick={handleClose}
+            tooltipPlacement='top'
+          >
+            <FormattedMessage id='lightbox.close' defaultMessage='Close' />
+          </IconButton>
+        </header>
+
+        <TextInput
+          ref={searchInputRef}
+          icon={MagnifyingGlassIcon}
+          type='text'
+          placeholder={intl.formatMessage(messages.search)}
+          aria-label={intl.formatMessage(messages.search)}
+          value={value}
+          disabled={disabled}
+          autoFocus
+          onChange={handleChange}
+          onKeyDown={handleKeyDown}
+        />
+
+        {isLoading ? (
+          <CircularProgress size={50} strokeWidth={6} />
+        ) : (
+          results.size > 0 && (
+            <div className={classes.results}>
+              {results.map((gif) => (
+                <GifItem
+                  key={gif.id}
+                  gif={gif}
+                  onSelect={handleSelect}
+                  disabled={disabled}
+                />
+              ))}
+            </div>
+          )
+        )}
+        <br />
+        {provider && logoPath && (
+          <img src={logoPath} alt={provider} width={logoWidth} />
+        )}
+      </div>
+    </div>
+  );
+};
