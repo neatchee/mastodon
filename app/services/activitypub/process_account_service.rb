@@ -76,10 +76,6 @@ class ActivityPub::ProcessAccountService < BaseService
 
       update_account
       process_tags
-
-      # NOTE: while this case is unlikely due to the `rename_account!` above,
-      # we do not have a uniqueness constraint on URI, so this still needs to run
-      process_duplicate_accounts! if @webfinger_verified
     end
 
     after_protocol_change! if protocol_changed?
@@ -193,7 +189,6 @@ class ActivityPub::ProcessAccountService < BaseService
     @account.protocol          = :activitypub
     @account.username          = @username
     @account.domain            = @domain
-    @account.private_key       = nil
     @account.suspended_at      = domain_block.created_at if auto_suspend?
     @account.suspension_origin = :local if auto_suspend?
     @account.silenced_at       = domain_block.created_at if auto_silence?
@@ -337,12 +332,6 @@ class ActivityPub::ProcessAccountService < BaseService
     VerifyAccountLinksWorker.perform_in(rand(VERIFY_DELAY), @account.id)
   end
 
-  def process_duplicate_accounts!
-    return unless Account.where(uri: @account.uri).where.not(id: @account.id).exists?
-
-    AccountMergingWorker.perform_async(@account.id)
-  end
-
   def actor_type
     if @json['type'].is_a?(Array)
       @json['type'].find { |type| ActivityPub::FetchRemoteAccountService::SUPPORTED_TYPES.include?(type) }
@@ -464,10 +453,8 @@ class ActivityPub::ProcessAccountService < BaseService
   end
 
   def property_values
-    return unless @json['attachment'].is_a?(Array)
-
     as_array(@json['attachment'])
-      .select { |attachment| attachment['type'] == 'PropertyValue' }
+      .select { |attachment| attachment.is_a?(Hash) && attachment['type'] == 'PropertyValue' }
       .take(MAX_PROFILE_FIELDS)
       .map { |attachment| attachment.slice('name', 'value') }
   end
