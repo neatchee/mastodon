@@ -8,3 +8,10 @@
   height: 24px;
   width: 24px;
 }
+
+.layout-multiple-columns ._comp_column__root {
+  flex-basis: unset !important;
+  flex-direction: column;
+  flex-grow: 1 !important;
+  flex-shrink: 0 !important;
+}
