@@ -139,7 +139,6 @@ class BubbleTimeline extends PureComponent {
 
     return (
       <Column bindToDocument={!multiColumn} label={title}>
-        (
           <ColumnHeader
             title={title}
             withUnreadMarker={hasUnread}
@@ -159,7 +158,6 @@ class BubbleTimeline extends PureComponent {
               </ColumnSettingsMenu>
             }
           />
-        )
 
         <StatusListContainer
           prepend={<DismissableBanner id='bubble_timeline'><FormattedMessage id='dismissable_banner.bubble_timeline' defaultMessage='These are the most recent public posts from people on the fediverse whose accounts are on other servers selected by {domain}.' values={{ domain }} /></DismissableBanner>}
